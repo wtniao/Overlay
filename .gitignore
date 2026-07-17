@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+build/
+app/build/
+local.properties
+
+# IDE
+*.iml
+.idea/
+*.iws
+*.ipr
+.DS_Store
+
+# 大文件 / 备份
+*.zip
+*.bak
+
+# Android
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab

@@ -1,0 +1,367 @@
+package com.overlay.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Matrix
+import android.net.Uri
+import android.os.Binder
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+
+/**
+ * 前台服务 — 在系统顶层显示半透明图片浮动层。
+ *
+ * - 拖拽模式：触摸可拖动叠加层位置
+ * - 底部把手：拖动调整裁剪高度
+ * - 支持亮度/大小动态调节
+ * - 控制通过 Binder 由 MainActivity 远程调用
+ */
+class OverlayService : Service() {
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var overlayView: FrameLayout
+    private lateinit var imageView: ImageView
+    private lateinit var handleBar: FrameLayout
+    private lateinit var windowParams: WindowManager.LayoutParams
+    private var alpha = 0.5f
+    private var sizePercent = 80  // 当前大小百分比 30~100（默认80% = 裁剪底部20%）
+    private var bitmap: Bitmap? = null  // 当前显示的图片
+
+    // 图片 FIT_CENTER 缩放因子和基座尺寸
+    private var fitScale = 1f
+    private var baseImageW = 0
+    private var baseImageH = 0
+
+    // 拖拽相关
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var initialWindowX = 0
+    private var initialWindowY = 0
+
+    // 长按返回 Overlay app
+    private val longPressHandler = Handler(Looper.getMainLooper())
+    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+    private val longPressRunnable = Runnable {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        startActivity(intent)
+    }
+
+    // 底部缩放把手的像素高度
+    private val HANDLE_HEIGHT = 30
+
+    // 屏幕尺寸（像素）
+    private var screenWidth = 0
+    private var screenHeight = 0
+
+    inner class OverlayBinder : Binder() {
+        fun getService(): OverlayService = this@OverlayService
+    }
+
+    private val binder = OverlayBinder()
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        getScreenSize()
+        createNotificationChannel()
+    }
+
+    private fun getScreenSize() {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        screenWidth = metrics.widthPixels
+        screenHeight = metrics.heightPixels
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val uri = intent?.data
+        alpha = intent?.getFloatExtra("alpha", 0.5f) ?: 0.5f
+        sizePercent = intent?.getIntExtra("sizePercent", 100)?.coerceIn(30, 100) ?: 100
+
+        if (uri == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        showOverlay(uri)
+        startForeground(NOTIFICATION_ID, createNotification())
+
+        return START_STICKY
+    }
+
+    private fun showOverlay(uri: Uri) {
+        // 图片层 — MATRIX 模式，固定左上角显示
+        imageView = ImageView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            scaleType = ImageView.ScaleType.MATRIX
+            isClickable = false
+            isFocusable = false
+            contentDescription = getString(R.string.overlay_image_desc)
+        }
+
+        // 底部缩放把手 — 深色半透明条 + 白色分割线
+        val handleLine = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, 3
+            )
+            setBackgroundColor(Color.WHITE)
+        }
+        handleBar = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, HANDLE_HEIGHT
+            ).apply {
+                gravity = Gravity.BOTTOM
+            }
+            setBackgroundColor(Color.argb(160, 0, 0, 0))
+            addView(handleLine)
+        }
+
+        // 根容器
+        overlayView = FrameLayout(this).apply {
+            layoutParams = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+            alpha = this@OverlayService.alpha
+            addView(imageView)
+            addView(handleBar)
+        }
+
+        // 加载图片
+        try {
+            val inputStream = contentResolver.openInputStream(uri)
+            val bmp = BitmapFactory.decodeStream(inputStream)
+            inputStream?.close()
+            this@OverlayService.bitmap = bmp
+            imageView.setImageBitmap(bmp)
+
+            // 计算 FIT_CENTER 缩放因子
+            val scaleX = screenWidth.toFloat() / bmp.width.toFloat()
+            val scaleY = screenHeight.toFloat() / bmp.height.toFloat()
+            fitScale = minOf(scaleX, scaleY)
+            baseImageW = (bmp.width * fitScale).toInt()
+            baseImageH = (bmp.height * fitScale).toInt()
+
+            // 用 Matrix 将图片缩放至 baseImageW x baseImageH，左上角对齐
+            val matrix = Matrix()
+            matrix.postScale(fitScale, fitScale)
+            imageView.imageMatrix = matrix
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Toast.makeText(this, R.string.error_load_image, Toast.LENGTH_LONG).show()
+            stopSelf()
+            return
+        }
+
+        // 创建窗口参数
+        windowParams = createLayoutParams(sizePercent)
+
+        // 初始居中（后续调整大小时 y 不变，顶部固定）
+        windowParams.x = (screenWidth - windowParams.width) / 2
+        windowParams.y = (screenHeight - windowParams.height) / 2
+
+        windowManager.addView(overlayView, windowParams)
+
+        updateTouchListener()
+    }
+
+    /** 根据百分比创建 LayoutParams — 底部裁剪模式 */
+    private fun createLayoutParams(percent: Int): WindowManager.LayoutParams {
+        val p = percent.coerceIn(30, 100)
+
+        if (bitmap == null) {
+            return createDefaultParams(screenWidth, screenHeight)
+        }
+
+        val w = baseImageW
+        val h = baseImageH * p / 100
+
+        return createDefaultParams(w, h)
+    }
+
+    private fun createDefaultParams(w: Int, h: Int): WindowManager.LayoutParams {
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+
+        return WindowManager.LayoutParams(
+            w,
+            h,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            flags,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+        }
+    }
+
+    // ─── 远程控制方法（由 MainActivity 通过 Binder 调用） ──
+
+    /** 调节透明度 */
+    fun setAlpha(newAlpha: Float) {
+        alpha = newAlpha.coerceIn(0f, 1f)
+        if (::overlayView.isInitialized) {
+            overlayView.alpha = alpha
+        }
+    }
+
+    /** 调节大小 (30%~100%) */
+    fun setSize(percent: Int) {
+        val p = percent.coerceIn(30, 100)
+        if (p == sizePercent) return
+        sizePercent = p
+
+        if (!::windowParams.isInitialized) return
+
+        val newParams = createLayoutParams(p)
+        // 保持窗口当前位置
+        newParams.x = windowParams.x
+        newParams.y = windowParams.y
+        newParams.type = windowParams.type
+
+        windowParams = newParams
+        try {
+            windowManager.updateViewLayout(overlayView, windowParams)
+        } catch (_: Exception) { }
+    }
+
+    // ─── 触摸监听 ────────────────────────────────
+
+    /** 设置触摸监听 */
+    private fun updateTouchListener() {
+        imageView.setOnTouchListener(moveTouchListener)
+        handleBar.setOnTouchListener(resizeTouchListener)
+    }
+
+    /** 在图片区域拖动 → 移动叠加层；长按 → 返回 Overlay 控制面板 */
+    private val moveTouchListener = View.OnTouchListener { _, event ->
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                dragStartX = event.rawX
+                dragStartY = event.rawY
+                initialWindowX = windowParams.x
+                initialWindowY = windowParams.y
+                longPressHandler.postDelayed(longPressRunnable, 1000L)
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - dragStartX
+                val dy = event.rawY - dragStartY
+                if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                    // 手指移动超过阈值 → 取消长按，进入拖动
+                    longPressHandler.removeCallbacks(longPressRunnable)
+                    windowParams.x = initialWindowX + dx.toInt()
+                    windowParams.y = initialWindowY + dy.toInt()
+                    try {
+                        windowManager.updateViewLayout(overlayView, windowParams)
+                    } catch (_: Exception) { }
+                }
+                true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                longPressHandler.removeCallbacks(longPressRunnable)
+                true
+            }
+            else -> false
+        }
+    }
+
+    /** 在把手上拖动 → 缩放裁剪高度 */
+    private val resizeTouchListener = View.OnTouchListener { _, event ->
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> true
+            MotionEvent.ACTION_MOVE -> {
+                // 窗口底部 = 触点Y坐标，高度 = 触点Y - 窗口顶部Y
+                val targetHeight = (event.rawY - windowParams.y).toInt().coerceIn(
+                    baseImageH * 30 / 100,
+                    baseImageH
+                )
+                if (targetHeight != windowParams.height) {
+                    sizePercent = (targetHeight * 100 / baseImageH).coerceIn(30, 100)
+                    windowParams.height = targetHeight
+                    try {
+                        windowManager.updateViewLayout(overlayView, windowParams)
+                    } catch (_: Exception) { }
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    override fun onDestroy() {
+        if (::overlayView.isInitialized && overlayView.isAttachedToWindow) {
+            try {
+                windowManager.removeView(overlayView)
+            } catch (_: IllegalArgumentException) { }
+        }
+        super.onDestroy()
+    }
+
+    // ─── 通知 ─────────────────────────────────────
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.notification_channel),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.notification_channel_desc)
+            }
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun createNotification(): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(R.string.notification_text))
+            .setSmallIcon(android.R.drawable.ic_menu_gallery)
+            .setOngoing(true)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "overlay_service"
+        private const val NOTIFICATION_ID = 1001
+    }
+}

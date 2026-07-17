@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Overlay" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ic_launcher_background</item>
+        <item name="colorPrimaryVariant">#16213E</item>
+        <item name="colorOnPrimary">@color/ic_launcher_foreground</item>
+        <item name="colorSecondary">#0F3460</item>
+        <item name="android:statusBarColor">@color/ic_launcher_background</item>
+    </style>
+</resources>

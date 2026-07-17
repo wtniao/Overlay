@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Overlay</string>
+    <string name="app_subtitle">照片叠加对齐工具</string>
+    <string name="pick_photo">从相册选择照片</string>
+    <string name="no_image_selected">未选择图片</string>
+    <string name="preview_desc">已选照片预览</string>
+    <string name="transparency">透明度</string>
+    <string name="size_label">叠加层大小</string>
+    <string name="size_hint">百分比越小，从底部裁剪越多</string>
+    <string name="start_overlay">启动叠加层</string>
+    <string name="stop_overlay">关闭叠加层</string>
+    <string name="permission_hint">请前往系统设置中为此应用开启「显示悬浮窗」权限</string>
+
+    <string name="status_photo_ready">照片已就绪，可以启动叠加层</string>
+    <string name="status_overlay_active">✅ 叠加层已启动</string>
+    <string name="status_overlay_stopped">叠加层已关闭</string>
+
+    <string name="toast_overlay_started">叠加层已启动，拖动图片可移动位置，底部把手可调整裁剪</string>
+    <string name="error_load_image">加载图片失败，请重试</string>
+
+    <string name="overlay_image_desc">叠加参考图片</string>
+
+    <string name="notification_channel">叠加层服务</string>
+    <string name="notification_channel_desc">显示叠加层时保持服务运行</string>
+    <string name="notification_title">Overlay 正在运行</string>
+    <string name="notification_text">点击打开控制面板 · 调节透明度/关闭</string>
+</resources>

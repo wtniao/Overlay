@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 纯图片浮动层：不拦截任何触摸事件，完全穿透到下层app -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ivOverlayImage"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scaleType="fitCenter"
+    android:clickable="false"
+    android:focusable="false"
+    android:contentDescription="@string/overlay_image_desc" />
