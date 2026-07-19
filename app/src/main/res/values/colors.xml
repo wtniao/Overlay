@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="text_secondary">#888888</color>
+    <color name="text_accent">#FF6B35</color>
+    <color name="card_background">#F5F0EB</color>
     <color name="ic_launcher_background">#1A1A2E</color>
     <color name="ic_launcher_foreground">#FFFFFF</color>
 </resources>

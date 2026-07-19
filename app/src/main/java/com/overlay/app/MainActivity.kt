@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
         uri?.let {
             selectedImageUri = it
             showPreview(it)
+            binding.infoSection.visibility = android.view.View.GONE
             binding.transparencySection.visibility = android.view.View.VISIBLE
             binding.sizeSection.visibility = android.view.View.VISIBLE
             binding.actionSection.visibility = android.view.View.VISIBLE

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Overlay</string>
-    <string name="app_subtitle">照片叠加对齐工具</string>
+    <string name="app_subtitle">照片叠加创作工具</string>
     <string name="pick_photo">从相册选择照片</string>
     <string name="no_image_selected">未选择图片</string>
     <string name="preview_desc">已选照片预览</string>
@@ -16,10 +16,22 @@
     <string name="status_overlay_active">✅ 叠加层已启动</string>
     <string name="status_overlay_stopped">叠加层已关闭</string>
 
+    <string name="toast_longpress_hint">💡 长按 1 秒后可返回控制面板</string>
+    <string name="toast_longpress_next">💡 再长按 1 秒可关闭叠加层</string>
     <string name="toast_overlay_started">叠加层已启动，拖动图片可移动位置，底部把手可调整裁剪</string>
     <string name="error_load_image">加载图片失败，请重试</string>
 
     <string name="overlay_image_desc">叠加参考图片</string>
+
+    <!-- 使用说明 & 作者 -->
+    <string name="info_guide_title">📖 使用指南</string>
+    <string name="info_step1">① 选择照片 → 调节透明度 / 大小</string>
+    <string name="info_step2">② 启动叠加层</string>
+    <string name="info_step3">③ 拖动图片移动位置</string>
+    <string name="info_step4">④ 拖动底部 ━ 调整裁剪高度</string>
+    <string name="info_step5">⑤ 长按 1 秒切回控制面板 / 关闭叠加层</string>
+    <string name="info_author">✍️  wow哇呜怪</string>
+    <string name="info_social">📺  抖音 · B站 · 小红书</string>
 
     <string name="notification_channel">叠加层服务</string>
     <string name="notification_channel_desc">显示叠加层时保持服务运行</string>

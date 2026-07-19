@@ -26,6 +26,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 
@@ -43,6 +44,7 @@ class OverlayService : Service() {
     private lateinit var overlayView: FrameLayout
     private lateinit var imageView: ImageView
     private lateinit var handleBar: FrameLayout
+    private lateinit var hintText: TextView
     private lateinit var windowParams: WindowManager.LayoutParams
     private var alpha = 0.5f
     private var sizePercent = 80  // 当前大小百分比 30~100（默认80% = 裁剪底部20%）
@@ -65,6 +67,7 @@ class OverlayService : Service() {
 
     // 长按：其他 app → 切回 Overlay；Overlay 在前台 → 关闭叠加层
     private val longPressHandler = Handler(Looper.getMainLooper())
+    private val hintHandler = Handler(Looper.getMainLooper())
     private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
     private val longPressRunnable = Runnable {
         if (isActivityVisible) {
@@ -84,6 +87,7 @@ class OverlayService : Service() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             startActivity(intent)
+            showHint(getString(R.string.toast_longpress_next))
         }
     }
 
@@ -160,6 +164,7 @@ class OverlayService : Service() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             scaleType = ImageView.ScaleType.MATRIX
+            alpha = this@OverlayService.alpha
             isClickable = false
             isFocusable = false
             contentDescription = getString(R.string.overlay_image_desc)
@@ -188,10 +193,25 @@ class OverlayService : Service() {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT
             )
-            alpha = this@OverlayService.alpha
             addView(imageView)
             addView(handleBar)
         }
+
+        // 提示文字（覆盖在叠加层最上方，默认隐藏）
+        hintText = TextView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.argb(180, 0, 0, 0))
+            setPadding(24, 12, 24, 12)
+            visibility = android.view.View.GONE
+        }
+        overlayView.addView(hintText)
 
         // 加载图片
         try {
@@ -229,6 +249,9 @@ class OverlayService : Service() {
         windowManager.addView(overlayView, windowParams)
 
         updateTouchListener()
+
+        // 启动后提示长按操作
+        showHint(getString(R.string.toast_longpress_hint))
     }
 
     /** 根据百分比创建 LayoutParams — 底部裁剪模式 */
@@ -261,11 +284,21 @@ class OverlayService : Service() {
 
     // ─── 远程控制方法（由 MainActivity 通过 Binder 调用） ──
 
+    /** 在叠加层中央显示提示文字，3 秒后自动隐藏 */
+    private fun showHint(text: String) {
+        hintText.text = text
+        hintText.visibility = android.view.View.VISIBLE
+        hintHandler.removeCallbacksAndMessages(null)
+        hintHandler.postDelayed({
+            hintText.visibility = android.view.View.GONE
+        }, 3000L)
+    }
+
     /** 调节透明度 */
     fun setAlpha(newAlpha: Float) {
         alpha = newAlpha.coerceIn(0f, 1f)
-        if (::overlayView.isInitialized) {
-            overlayView.alpha = alpha
+        if (::imageView.isInitialized) {
+            imageView.alpha = alpha
         }
     }
 
