@@ -55,11 +55,34 @@ class MainActivity : AppCompatActivity() {
             // 同步当前透明度/大小到浮动层
             overlayService?.setAlpha(binding.seekTransparency.progress / 100f)
             overlayService?.setSize(binding.seekSize.progress)
+            // 监听把手拖动的大小变化，同步到 UI
+            binder.setOnSizeChangedListener { percent ->
+                binding.seekSize.progress = percent
+                binding.tvSizeValue.text = "$percent%"
+            }
+            // 监听长按关闭叠加层，同步 UI
+            binder.setOnClosedListener {
+                runOnUiThread {
+                    overlayActive = false
+                    binding.btnStartOverlay.isEnabled = true
+                    binding.btnStopOverlay.isEnabled = false
+                    binding.tvStatus.text = getString(R.string.status_overlay_stopped)
+                    binding.tvStatus.setTextColor(ContextCompat.getColor(this@MainActivity, android.R.color.darker_gray))
+                }
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             overlayService = null
             isServiceBound = false
+            // 服务已停止 → 同步 UI 状态
+            if (overlayActive) {
+                overlayActive = false
+                binding.btnStartOverlay.isEnabled = true
+                binding.btnStopOverlay.isEnabled = false
+                binding.tvStatus.text = getString(R.string.status_overlay_stopped)
+                binding.tvStatus.setTextColor(ContextCompat.getColor(this@MainActivity, android.R.color.darker_gray))
+            }
         }
     }
 
@@ -70,6 +93,16 @@ class MainActivity : AppCompatActivity() {
 
         setupViews()
         checkPermissions()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        OverlayService.isActivityVisible = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        OverlayService.isActivityVisible = false
     }
 
     private fun setupViews() {

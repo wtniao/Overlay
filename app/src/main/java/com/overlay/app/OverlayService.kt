@@ -47,6 +47,7 @@ class OverlayService : Service() {
     private var alpha = 0.5f
     private var sizePercent = 80  // 当前大小百分比 30~100（默认80% = 裁剪底部20%）
     private var bitmap: Bitmap? = null  // 当前显示的图片
+    private var overlayRemoved = false  // 长按关闭后标记
 
     // 图片 FIT_CENTER 缩放因子和基座尺寸
     private var fitScale = 1f
@@ -59,14 +60,31 @@ class OverlayService : Service() {
     private var initialWindowX = 0
     private var initialWindowY = 0
 
-    // 长按返回 Overlay app
+    // 缩放把手偏移补偿（手指在把手内位置）
+    private var resizeTouchOffset = 0
+
+    // 长按：其他 app → 切回 Overlay；Overlay 在前台 → 关闭叠加层
     private val longPressHandler = Handler(Looper.getMainLooper())
     private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
     private val longPressRunnable = Runnable {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        if (isActivityVisible) {
+            // Overlay 在前台 → 关闭叠加层
+            overlayRemoved = true
+            binder.notifyClosed()
+            if (::overlayView.isInitialized && overlayView.isAttachedToWindow) {
+                try {
+                    windowManager.removeView(overlayView)
+                } catch (_: Exception) { }
+            }
+            stopForeground(true)
+            stopSelf()
+        } else {
+            // 其他 app → 切回 Overlay 控制面板
+            val intent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            startActivity(intent)
         }
-        startActivity(intent)
     }
 
     // 底部缩放把手的像素高度
@@ -77,7 +95,26 @@ class OverlayService : Service() {
     private var screenHeight = 0
 
     inner class OverlayBinder : Binder() {
+        private var onSizeChanged: ((Int) -> Unit)? = null
+        private var onClosed: (() -> Unit)? = null
+
         fun getService(): OverlayService = this@OverlayService
+
+        fun setOnSizeChangedListener(listener: (Int) -> Unit) {
+            onSizeChanged = listener
+        }
+
+        fun setOnClosedListener(listener: () -> Unit) {
+            onClosed = listener
+        }
+
+        fun notifySizeChanged(percent: Int) {
+            onSizeChanged?.invoke(percent)
+        }
+
+        fun notifyClosed() {
+            onClosed?.invoke()
+        }
     }
 
     private val binder = OverlayBinder()
@@ -234,6 +271,7 @@ class OverlayService : Service() {
 
     /** 调节大小 (30%~100%) */
     fun setSize(percent: Int) {
+        if (overlayRemoved) return
         val p = percent.coerceIn(30, 100)
         if (p == sizePercent) return
         sizePercent = p
@@ -241,7 +279,6 @@ class OverlayService : Service() {
         if (!::windowParams.isInitialized) return
 
         val newParams = createLayoutParams(p)
-        // 保持窗口当前位置
         newParams.x = windowParams.x
         newParams.y = windowParams.y
         newParams.type = windowParams.type
@@ -296,16 +333,21 @@ class OverlayService : Service() {
     /** 在把手上拖动 → 缩放裁剪高度 */
     private val resizeTouchListener = View.OnTouchListener { _, event ->
         when (event.action) {
-            MotionEvent.ACTION_DOWN -> true
+            MotionEvent.ACTION_DOWN -> {
+                // 计算手指到窗口底部的偏移，防止触摸时窗口跳跃
+                resizeTouchOffset = (windowParams.y + windowParams.height) - event.rawY.toInt()
+                true
+            }
             MotionEvent.ACTION_MOVE -> {
-                // 窗口底部 = 触点Y坐标，高度 = 触点Y - 窗口顶部Y
-                val targetHeight = (event.rawY - windowParams.y).toInt().coerceIn(
+                // 窗口底部 = 触点Y + 偏移，高度 = 底部 - 窗口顶部Y
+                val targetHeight = (event.rawY + resizeTouchOffset - windowParams.y).toInt().coerceIn(
                     baseImageH * 30 / 100,
                     baseImageH
                 )
                 if (targetHeight != windowParams.height) {
                     sizePercent = (targetHeight * 100 / baseImageH).coerceIn(30, 100)
                     windowParams.height = targetHeight
+                    binder.notifySizeChanged(sizePercent)
                     try {
                         windowManager.updateViewLayout(overlayView, windowParams)
                     } catch (_: Exception) { }
@@ -363,5 +405,8 @@ class OverlayService : Service() {
     companion object {
         private const val CHANNEL_ID = "overlay_service"
         private const val NOTIFICATION_ID = 1001
+
+        /** MainActivity 是否在前台（由 onResume/onPause 自动更新） */
+        var isActivityVisible = false
     }
 }
