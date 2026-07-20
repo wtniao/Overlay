@@ -26,6 +26,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -170,12 +171,36 @@ class OverlayService : Service() {
             contentDescription = getString(R.string.overlay_image_desc)
         }
 
-        // 底部缩放把手 — 深色半透明条 + 白色分割线
+        // 底部缩放把手 — 深色半透明条 + 白色分割线 + 方向图标
         val handleLine = View(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, 3
             )
             setBackgroundColor(Color.WHITE)
+        }
+        // 经典拖动手柄 — 三横线 grip 图标
+        val gripLayout = LinearLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            // 三条横线，中间有间隔
+            for (i in 0 until 3) {
+                if (i > 0) {
+                    addView(View(this@OverlayService).apply {
+                        layoutParams = LinearLayout.LayoutParams(22, 3).apply { topMargin = 3 }
+                        setBackgroundColor(Color.argb(120, 255, 255, 255))
+                    })
+                }
+                addView(View(this@OverlayService).apply {
+                    layoutParams = LinearLayout.LayoutParams(22, 3)
+                    setBackgroundColor(Color.argb(200, 255, 255, 255))
+                })
+            }
         }
         handleBar = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -185,6 +210,7 @@ class OverlayService : Service() {
             }
             setBackgroundColor(Color.argb(160, 0, 0, 0))
             addView(handleLine)
+            addView(gripLayout)
         }
 
         // 根容器
@@ -338,6 +364,11 @@ class OverlayService : Service() {
                 dragStartY = event.rawY
                 initialWindowX = windowParams.x
                 initialWindowY = windowParams.y
+                // 长按动画：1 秒内透明度从当前值渐变到不透明
+                imageView.animate()
+                    .alpha(1.0f)
+                    .setDuration(1000L)
+                    .start()
                 longPressHandler.postDelayed(longPressRunnable, 1000L)
                 true
             }
@@ -346,7 +377,7 @@ class OverlayService : Service() {
                 val dy = event.rawY - dragStartY
                 if (dx * dx + dy * dy > touchSlop * touchSlop) {
                     // 手指移动超过阈值 → 取消长按，进入拖动
-                    longPressHandler.removeCallbacks(longPressRunnable)
+                    cancelLongPress()
                     windowParams.x = initialWindowX + dx.toInt()
                     windowParams.y = initialWindowY + dy.toInt()
                     try {
@@ -356,11 +387,18 @@ class OverlayService : Service() {
                 true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                longPressHandler.removeCallbacks(longPressRunnable)
+                cancelLongPress()
                 true
             }
             else -> false
         }
+    }
+
+    /** 取消长按：移除回调、恢复透明度、取消动画 */
+    private fun cancelLongPress() {
+        longPressHandler.removeCallbacks(longPressRunnable)
+        imageView.animate().cancel()
+        imageView.alpha = alpha
     }
 
     /** 在把手上拖动 → 缩放裁剪高度 */
