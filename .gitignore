@@ -21,3 +21,6 @@ captures/
 .cxx/
 *.apk
 *.aab
+
+# Agent / 环境配置
+reasonix.toml
