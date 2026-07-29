@@ -86,6 +86,8 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 
 📺 抖音 · B站 · 小红书
 
+🌐 [https://wow.findu.site](https://wow.findu.site)
+
 ---
 
 <div align="center">

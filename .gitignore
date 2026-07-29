@@ -24,3 +24,7 @@ captures/
 
 # Agent / 环境配置
 reasonix.toml
+
+# 签名密钥
+*.jks
+*.keystore
