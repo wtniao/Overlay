@@ -8,6 +8,11 @@
     <string name="transparency">透明度</string>
     <string name="size_label">叠加层大小</string>
     <string name="size_hint">百分比越小，从底部裁剪越多</string>
+    <string name="mode_label">叠加模式</string>
+    <string name="mode_normal">正常</string>
+    <string name="mode_edge">边缘</string>
+    <string name="mode_invert">反色</string>
+    <string name="mode_blink">单色</string>
     <string name="start_overlay">启动叠加层</string>
     <string name="stop_overlay">关闭叠加层</string>
     <string name="permission_hint">请前往系统设置中为此应用开启「显示悬浮窗」权限</string>

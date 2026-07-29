@@ -49,8 +49,10 @@ class OverlayService : Service() {
     private lateinit var windowParams: WindowManager.LayoutParams
     private var alpha = 0.5f
     private var sizePercent = 80  // 当前大小百分比 30~100（默认80% = 裁剪底部20%）
-    private var bitmap: Bitmap? = null  // 当前显示的图片
+    private var bitmap: Bitmap? = null  // 当前显示的图片（处理后）
+    private var originalBmp: Bitmap? = null  // 原始图片（用于重新处理）
     private var overlayRemoved = false  // 长按关闭后标记
+    private var mode = MODE_NORMAL  // 当前叠加模式
 
     // 图片 FIT_CENTER 缩放因子和基座尺寸
     private var fitScale = 1f
@@ -245,6 +247,7 @@ class OverlayService : Service() {
             val bmp = BitmapFactory.decodeStream(inputStream)
             inputStream?.close()
             this@OverlayService.bitmap = bmp
+            this@OverlayService.originalBmp = bmp
             imageView.setImageBitmap(bmp)
 
             // 计算 FIT_CENTER 缩放因子
@@ -309,6 +312,87 @@ class OverlayService : Service() {
     }
 
     // ─── 远程控制方法（由 MainActivity 通过 Binder 调用） ──
+
+    /** 设置叠加模式，重新处理图片 */
+    fun setMode(newMode: Int) {
+        if (newMode == mode) return
+        mode = newMode
+        originalBmp?.let { applyMode(it) }
+    }
+
+    /** 根据当前模式处理图片并显示 */
+    private fun applyMode(bmp: Bitmap) {
+        val processed = when (mode) {
+            MODE_EDGE -> edgeDetect(bmp)
+            MODE_INVERT -> invertColors(bmp)
+            MODE_GRAYSCALE -> toGrayscale(bmp)
+            else -> bmp  // MODE_NORMAL
+        }
+        imageView.setImageBitmap(processed)
+        bitmap = processed
+    }
+
+    // ─── 图像处理 ────────────────────────────────
+
+    private fun edgeDetect(bmp: Bitmap): Bitmap {
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        val result = IntArray(w * h)
+
+        for (y in 1 until h - 1) {
+            for (x in 1 until w - 1) {
+                val tl = pixels[(y - 1) * w + (x - 1)]
+                val t  = pixels[(y - 1) * w + x]
+                val tr = pixels[(y - 1) * w + (x + 1)]
+                val l  = pixels[y * w + (x - 1)]
+                val r  = pixels[y * w + (x + 1)]
+                val bl = pixels[(y + 1) * w + (x - 1)]
+                val b  = pixels[(y + 1) * w + x]
+                val br = pixels[(y + 1) * w + (x + 1)]
+
+                fun gray(p: Int) = (Color.red(p) + Color.green(p) + Color.blue(p)) / 3
+
+                val gx = -gray(tl) + gray(tr) - 2 * gray(l) + 2 * gray(r) - gray(bl) + gray(br)
+                val gy = -gray(tl) - 2 * gray(t) - gray(tr) + gray(bl) + 2 * gray(b) + gray(br)
+                val mag = kotlin.math.sqrt((gx * gx + gy * gy).toDouble()).toInt().coerceIn(0, 255)
+                result[y * w + x] = Color.rgb(mag, mag, mag)
+            }
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(result, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    private fun invertColors(bmp: Bitmap): Bitmap {
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            pixels[i] = Color.rgb(255 - Color.red(p), 255 - Color.green(p), 255 - Color.blue(p))
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    private fun toGrayscale(bmp: Bitmap): Bitmap {
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val gray = (Color.red(p) + Color.green(p) + Color.blue(p)) / 3
+            pixels[i] = Color.rgb(gray, gray, gray)
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
 
     /** 在叠加层中央显示提示文字，3 秒后自动隐藏 */
     private fun showHint(text: String) {
@@ -476,6 +560,11 @@ class OverlayService : Service() {
     companion object {
         private const val CHANNEL_ID = "overlay_service"
         private const val NOTIFICATION_ID = 1001
+
+        const val MODE_NORMAL = 0
+        const val MODE_EDGE = 1
+        const val MODE_INVERT = 2
+        const val MODE_GRAYSCALE = 3
 
         /** MainActivity 是否在前台（由 onResume/onPause 自动更新） */
         var isActivityVisible = false

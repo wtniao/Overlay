@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
             binding.infoSection.visibility = android.view.View.GONE
             binding.transparencySection.visibility = android.view.View.VISIBLE
             binding.sizeSection.visibility = android.view.View.VISIBLE
+            binding.modeSection.visibility = android.view.View.VISIBLE
             binding.actionSection.visibility = android.view.View.VISIBLE
             binding.btnStartOverlay.isEnabled = true
             binding.tvStatus.text = getString(R.string.status_photo_ready)
@@ -146,6 +147,20 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnStopOverlay.setOnClickListener {
             stopOverlay()
+        }
+
+        // 叠加模式切换
+        binding.chipGroupMode.setOnCheckedStateChangeListener { group, _ ->
+            val modeId = group.checkedChipId
+            val mode = when (modeId) {
+                R.id.chipModeEdge -> OverlayService.MODE_EDGE
+                R.id.chipModeInvert -> OverlayService.MODE_INVERT
+                R.id.chipModeBlink -> OverlayService.MODE_GRAYSCALE
+                else -> OverlayService.MODE_NORMAL
+            }
+            if (isServiceBound && overlayActive) {
+                overlayService?.setMode(mode)
+            }
         }
     }
 
